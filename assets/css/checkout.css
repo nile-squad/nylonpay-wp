@@ -25,3 +25,10 @@
 	font-size: 0.85em;
 	margin-top: 4px;
 }
+
+/* Checkout block markup — the method selector sits outside .nylon-pay-phone-field there. */
+.nylon-pay-method-select {
+	width: 100%;
+	box-sizing: border-box;
+	margin-top: 12px;
+}

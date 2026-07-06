@@ -218,10 +218,15 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway {
 	 * @return bool True when all fields are valid.
 	 */
 	public function validate_fields() {
-		if ( ! isset( $_POST['woocommerce-process-checkout-nonce'] )
-			|| ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['woocommerce-process-checkout-nonce'] ) ), 'woocommerce-process_checkout' ) ) {
-			wc_add_notice( __( 'We were unable to process your order, please try again.', 'nylon-pay-woocommerce' ), 'error' );
-			return false;
+		// The Store API (WooCommerce Checkout block) authenticates via its own
+		// REST nonce and never sends the classic checkout nonce field.
+		$is_rest_request = defined( 'REST_REQUEST' ) && REST_REQUEST;
+		if ( ! $is_rest_request ) {
+			if ( ! isset( $_POST['woocommerce-process-checkout-nonce'] )
+				|| ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['woocommerce-process-checkout-nonce'] ) ), 'woocommerce-process_checkout' ) ) {
+				wc_add_notice( __( 'We were unable to process your order, please try again.', 'nylon-pay-woocommerce' ), 'error' );
+				return false;
+			}
 		}
 
 		$phone  = isset( $_POST['nylon_pay_phone'] )
@@ -263,10 +268,15 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway {
 	 * @return array|null Result array on success; null on failure (WC stops checkout).
 	 */
 	public function process_payment( $order_id ) {
-		if ( ! isset( $_POST['woocommerce-process-checkout-nonce'] )
-			|| ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['woocommerce-process-checkout-nonce'] ) ), 'woocommerce-process_checkout' ) ) {
-			wc_add_notice( __( 'We were unable to process your order, please try again.', 'nylon-pay-woocommerce' ), 'error' );
-			return null;
+		// The Store API (WooCommerce Checkout block) authenticates via its own
+		// REST nonce and never sends the classic checkout nonce field.
+		$is_rest_request = defined( 'REST_REQUEST' ) && REST_REQUEST;
+		if ( ! $is_rest_request ) {
+			if ( ! isset( $_POST['woocommerce-process-checkout-nonce'] )
+				|| ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['woocommerce-process-checkout-nonce'] ) ), 'woocommerce-process_checkout' ) ) {
+				wc_add_notice( __( 'We were unable to process your order, please try again.', 'nylon-pay-woocommerce' ), 'error' );
+				return null;
+			}
 		}
 
 		$order = wc_get_order( $order_id );

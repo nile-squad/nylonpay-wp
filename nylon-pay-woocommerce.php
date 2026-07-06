@@ -69,6 +69,28 @@ function nylon_pay_add_gateway($gateways)
 add_filter('woocommerce_payment_gateways', 'nylon_pay_add_gateway');
 
 /**
+ * Register the Nylon Pay payment method with the WooCommerce Checkout block.
+ *
+ * No-ops on WooCommerce versions without Blocks payment infrastructure.
+ */
+function nylon_pay_register_blocks_support()
+{
+	if (! class_exists('WooCommerce') || ! class_exists('\Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType')) {
+		return;
+	}
+
+	require_once NYLON_PAY_PLUGIN_DIR . 'includes/class-nylon-pay-blocks-support.php';
+
+	add_action(
+		'woocommerce_blocks_payment_method_type_registration',
+		function ($payment_method_registry) {
+			$payment_method_registry->register(new Nylon_Pay_Blocks_Support());
+		}
+	);
+}
+add_action('woocommerce_blocks_loaded', 'nylon_pay_register_blocks_support');
+
+/**
  * Enqueue checkout stylesheet on the checkout page only.
  */
 function nylon_pay_enqueue_styles()
