@@ -11,6 +11,8 @@
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * WC requires at least: 7.0
+ * License:     GPLv2 or later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  */
 
 if (! defined('ABSPATH')) {
@@ -45,8 +47,8 @@ add_action('plugins_loaded', 'nylon_pay_init', 0);
 function nylon_pay_missing_wc_notice()
 {
 	echo '<div class="notice notice-error"><p>';
-	// translators: %s is an HTML link to the WooCommerce install page.
 	printf(
+		// translators: %s is an HTML link to the WooCommerce install page.
 		esc_html__('Nylon Pay for WooCommerce requires WooCommerce to be installed and active. %s', 'nylon-pay-woocommerce'),
 		'<a href="' . esc_url(admin_url('plugin-install.php?s=woocommerce&tab=search')) . '">' . esc_html__('Install WooCommerce', 'nylon-pay-woocommerce') . '</a>'
 	);

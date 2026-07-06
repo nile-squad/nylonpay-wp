@@ -93,6 +93,7 @@ class Nylon_Pay_Webhook {
 		}
 
 		// Look up the WooCommerce order by the reference stored at checkout.
+		// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- reference lookup via wc_get_orders(), no faster alternative without custom order data store changes.
 		$orders = wc_get_orders( array(
 			'meta_key'   => '_nylon_pay_reference',
 			'meta_value' => $reference,
