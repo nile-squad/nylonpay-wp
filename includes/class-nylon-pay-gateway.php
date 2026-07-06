@@ -265,7 +265,7 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway {
 	 * Initiate the Nylon Pay collection when the customer clicks "Place Order".
 	 *
 	 * @param int $order_id WooCommerce order ID.
-	 * @return array|null Result array on success; null on failure (WC stops checkout).
+	 * @return array Result array; 'result' is 'success' or 'failure'.
 	 */
 	public function process_payment( $order_id ) {
 		// The Store API (WooCommerce Checkout block) authenticates via its own
@@ -275,7 +275,7 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway {
 			if ( ! isset( $_POST['woocommerce-process-checkout-nonce'] )
 				|| ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['woocommerce-process-checkout-nonce'] ) ), 'woocommerce-process_checkout' ) ) {
 				wc_add_notice( __( 'We were unable to process your order, please try again.', 'nylon-pay-woocommerce' ), 'error' );
-				return null;
+				return array( 'result' => 'failure' );
 			}
 		}
 
@@ -321,7 +321,7 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway {
 			$error_message = isset( $result['message'] ) ? $result['message'] : __( 'Unknown error', 'nylon-pay-woocommerce' );
 			wc_add_notice( __( 'Payment could not be initiated. Please try again.', 'nylon-pay-woocommerce' ), 'error' );
 			$this->log( 'collect_payment failed for order #' . $order_id . ': ' . $error_message, 'error' );
-			return null;
+			return array( 'result' => 'failure' );
 		}
 
 		$order->update_status(
