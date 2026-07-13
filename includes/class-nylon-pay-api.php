@@ -304,6 +304,12 @@ class Nylon_Pay_API {
 	 * purely ASCII keys used by the Nylon Pay API this is equivalent to byte
 	 * order, so strcmp() is the correct comparator.
 	 *
+	 * Uses JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE so the encoding
+	 * matches JavaScript's JSON.stringify() (which the backend uses to
+	 * recompute the signature) — PHP's default json_encode() escapes "/" as
+	 * "\/" and multibyte characters as \uXXXX, neither of which JS does,
+	 * silently breaking the HMAC if left unescaped here.
+	 *
 	 * @param mixed $value The value to encode.
 	 * @return string JSON string with no extra whitespace.
 	 */
@@ -312,7 +318,7 @@ class Nylon_Pay_API {
 			uksort( $value, 'strcmp' );
 			$pairs = array();
 			foreach ( $value as $k => $v ) {
-				$pairs[] = wp_json_encode( $k ) . ':' . $this->canonical_json( $v );
+				$pairs[] = wp_json_encode( $k, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . ':' . $this->canonical_json( $v );
 			}
 			return '{' . implode( ',', $pairs ) . '}';
 		}
@@ -325,7 +331,7 @@ class Nylon_Pay_API {
 			return '[' . implode( ',', $items ) . ']';
 		}
 
-		return wp_json_encode( $value );
+		return wp_json_encode( $value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 	}
 
 	/**

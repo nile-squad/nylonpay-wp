@@ -302,7 +302,7 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 
 		// Build and persist the reference before the API call so it can be
 		// looked up by the webhook even if process_payment() never returns.
-		$reference = $this->generate_reference($order_id);
+		$reference = $this->generate_reference();
 		$order->update_meta_data('_nylon_pay_reference', $reference);
 		$order->update_meta_data('_nylon_pay_method', $method);
 		$order->save();
@@ -434,18 +434,20 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 	}
 
 	/**
-	 * Generate a unique 15-character payment reference for the given order.
+	 * Generate a unique payment reference for the given order.
 	 *
-	 * Format: "NP" + 6-digit zero-padded order ID + 7 random hex chars = 15 chars.
+	 * The Nylon Pay API requires this to be a valid UUID v4
+	 * (e.g. 550e8400-e29b-41d4-a716-446655440000).
 	 *
-	 * @param int $order_id WooCommerce order ID.
 	 * @return string
 	 */
-	private function generate_reference(int $order_id): string
+	private function generate_reference(): string
 	{
-		$prefix = 'NP' . str_pad((string) $order_id, 6, '0', STR_PAD_LEFT);
-		$suffix = substr(bin2hex(random_bytes(4)), 0, 7);
-		return substr($prefix . $suffix, 0, 15);
+		$data    = random_bytes(16);
+		$data[6] = chr(ord($data[6]) & 0x0f | 0x40); // Version 4.
+		$data[8] = chr(ord($data[8]) & 0x3f | 0x80); // Variant.
+
+		return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
 	}
 
 	/**
