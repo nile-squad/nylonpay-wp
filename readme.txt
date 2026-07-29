@@ -8,7 +8,7 @@ Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Accept Mobile Money and Bank Transfer payments at WooCommerce checkout via the Nylon Pay payment platform.
+Accept Mobile Money payments (MTN and Airtel) at WooCommerce checkout via the Nylon Pay payment platform.
 
 == Description ==
 
@@ -16,7 +16,6 @@ Nylon Pay for WooCommerce integrates the Nylon Pay payment platform into your Wo
 
 * MTN Mobile Money
 * Airtel Money
-* Bank Transfer (25+ Ugandan banks)
 
 Payments are initiated at checkout. The customer enters their mobile money phone number and receives a USSD prompt to approve the payment with their PIN. Your WooCommerce order status is updated automatically when the payment succeeds or fails via a secure webhook.
 
@@ -66,7 +65,7 @@ Set the plugin to **Sandbox** mode and enter your sandbox API keys (they start w
 
 = What currencies are supported? =
 
-UGX (Ugandan Shilling) is the primary currency. The plugin also handles USD, EUR, GBP, KES, TZS, and RWF. Currencies with no subunit (UGX, KES, TZS, RWF) are passed to the API as whole integers; all others are converted to the smallest unit (e.g. cents for USD).
+UGX (Ugandan Shilling) is the only supported currency.
 
 = Where can I find the payment logs? =
 
@@ -85,3 +84,7 @@ Yes. The Nylon Pay API requires a secure HTTPS connection. The plugin will displ
 
 = 1.0.0 =
 Initial release — no upgrade steps required.
+
+== License ==
+
+GPLv2 or later — https://www.gnu.org/licenses/gpl-2.0.html

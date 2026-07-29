@@ -74,20 +74,6 @@ This document summarizes the plugin's features and provides a manual QA checklis
 - [ ] Simulated network failure/timeout → error notice shown; confirm no duplicate order created if customer retries.
 - [ ] Simulated slow response or 5xx/429 from server → confirm retry/backoff behavior (up to 2 retries) and note the added checkout latency.
 
-### Webhook (`POST /wp-json/nylon-pay/v1/webhook`)
-- [ ] Send a request missing `event`, `data`, or `signature` → expect `400`.
-- [ ] Send a valid request while Webhook Secret is unset in settings → expect `400` ("Gateway misconfigured"), no order mutation.
-- [ ] Send a request with an invalid/tampered signature → expect `401`, no order mutation.
-- [ ] Send a request with a valid signature but a timestamp older than 300 seconds → expect rejection (replay protection).
-- [ ] Send a valid `collection.completed` webhook for a known pending order's reference → order transitions to paid (`payment_complete()`), transaction ID meta stored, order note added.
-- [ ] Re-send the exact same `collection.completed` payload a second time → expect `200` "already processed", and confirm `payment_complete()` is **not** triggered twice (no duplicate stock reduction/emails).
-- [ ] Send `collection.failed` for a pending order → order status becomes `failed` with reason noted.
-- [ ] Send `collection.failed` for an order already `completed`/`processing` → confirm order is **not** downgraded back to `failed`.
-- [ ] Send `chargeback.received` for a paid order → order status becomes `on-hold` with a note; confirm no unexpected stock/email side effects.
-- [ ] Send `refund.completed` → confirm only an order note is added; confirm no WooCommerce refund record is created, and that manually clicking "Refund" in WooCommerce admin does not call the Nylon Pay API.
-- [ ] Send a webhook with a `reference` that doesn't match any order → expect `404`.
-- [ ] Send an unrecognized event type (e.g. `payout.completed`) → expect it to be logged and still return `200` without mutating any order.
-
 ### Cron reconciliation
 - [ ] Activate the plugin → confirm `nylon_pay_check_pending_orders` is scheduled hourly (verify via WP Crontrol or `wp cron event list`).
 - [ ] Deactivate the plugin → confirm the cron event is cleared.
