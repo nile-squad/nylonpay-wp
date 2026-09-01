@@ -225,19 +225,13 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 	 */
 	public function validate_fields()
 	{
-		// The Store API (WooCommerce Checkout block) authenticates via its own
-		// REST nonce and never sends the classic checkout nonce field.
-		$is_rest_request = defined('REST_REQUEST') && REST_REQUEST;
-		if (! $is_rest_request) {
-			if (
-				! isset($_POST['woocommerce-process-checkout-nonce'])
-				|| ! wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['woocommerce-process-checkout-nonce'])), 'woocommerce-process_checkout')
-			) {
-				wc_add_notice(__('We were unable to process your order, please try again.', 'nylon-pay-woocommerce'), 'error');
-				return false;
-			}
-		}
-
+		// No custom nonce check here: WooCommerce core already verifies CSRF
+		// before this ever runs — 'woocommerce-process-checkout-nonce' for normal
+		// checkout (WC_Checkout::process_checkout()), 'woocommerce-pay-nonce' for
+		// the "Pay for order" retry (WC_Form_Handler::pay_action(), a separate
+		// code path that never sets the checkout nonce field), and the Store
+		// API's own REST nonce for the Checkout block. A duplicate check here
+		// that only recognises the checkout nonce breaks the pay-for-order retry.
 		$phone  = isset($_POST['nylon_pay_phone'])
 			? sanitize_text_field(wp_unslash($_POST['nylon_pay_phone']))
 			: '';
@@ -278,19 +272,10 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 	 */
 	public function process_payment($order_id)
 	{
-		// The Store API (WooCommerce Checkout block) authenticates via its own
-		// REST nonce and never sends the classic checkout nonce field.
-		$is_rest_request = defined('REST_REQUEST') && REST_REQUEST;
-		if (! $is_rest_request) {
-			if (
-				! isset($_POST['woocommerce-process-checkout-nonce'])
-				|| ! wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['woocommerce-process-checkout-nonce'])), 'woocommerce-process_checkout')
-			) {
-				wc_add_notice(__('We were unable to process your order, please try again.', 'nylon-pay-woocommerce'), 'error');
-				return array('result' => 'failure');
-			}
-		}
-
+		// No custom nonce check here — see the matching comment in
+		// validate_fields(). WooCommerce core (either process_checkout() or
+		// pay_action()) has already verified the correct nonce for this
+		// request's flow before process_payment() is ever called.
 		$order = wc_get_order($order_id);
 
 		$phone  = isset($_POST['nylon_pay_phone'])

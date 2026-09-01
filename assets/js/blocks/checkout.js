@@ -232,7 +232,7 @@
 			|| '';
 		var orderId = data.orderId
 			|| ( store && store.getOrderId && store.getOrderId() )
-			|| paramFromUrl( redirectUrl, 'order_id' );
+			|| helpers.orderIdFromUrl( redirectUrl, window.location.origin );
 		var key = paramFromUrl( redirectUrl, 'key' );
 
 		if ( ! settings.statusUrl || ! orderId || ! key ) {

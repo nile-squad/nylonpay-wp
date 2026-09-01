@@ -118,6 +118,37 @@
 	}
 
 	/**
+	 * Extract a WooCommerce order ID from an order-received/order-pay URL.
+	 *
+	 * WooCommerce's order-received URL (WC_Order::get_checkout_order_received_url())
+	 * never carries the order ID as an `order_id` query parameter — it's either a
+	 * path segment with pretty permalinks (".../order-received/274/") or, with
+	 * plain permalinks, a query parameter literally named `order-received`
+	 * (".../?order-received=274&key=..."). Checking `order_id` (as an earlier
+	 * version of this helper did) silently matches neither shape and always
+	 * returns ''; this is the fix for that regression.
+	 *
+	 * @param {string} urlString URL to parse.
+	 * @param {string} [origin]  Base origin used to resolve relative URLs. Defaults to 'http://example.com'.
+	 * @return {string} Numeric order ID as a string, or '' if not found.
+	 */
+	function orderIdFromUrl( urlString, origin ) {
+		try {
+			var url = new URL( urlString, origin || 'http://example.com' );
+
+			var fromQuery = url.searchParams.get( 'order-received' );
+			if ( fromQuery ) {
+				return fromQuery;
+			}
+
+			var match = url.pathname.match( /order-received\/(\d+)/ );
+			return match ? match[ 1 ] : '';
+		} catch ( e ) {
+			return '';
+		}
+	}
+
+	/**
 	 * Pull one gateway's payment-method data out of WooCommerce's bundled
 	 * settings object.
 	 *
@@ -142,6 +173,7 @@
 		mapReason: mapReason,
 		stateCopy: stateCopy,
 		paramFromUrl: paramFromUrl,
+		orderIdFromUrl: orderIdFromUrl,
 		extractPaymentMethodData: extractPaymentMethodData,
 	};
 } ) );

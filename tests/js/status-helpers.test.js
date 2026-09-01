@@ -72,6 +72,39 @@ test( 'paramFromUrl resolves relative URLs against the given origin', () => {
 	assert.equal( helpers.paramFromUrl( relative, 'key', 'https://shop.example' ), 'wc_order_xyz' );
 });
 
+test( 'orderIdFromUrl regression: extracts the ID from a pretty-permalink path segment', () => {
+	// This is the exact bug fixed this session: paramFromUrl(url, 'order_id')
+	// always returned '' because WooCommerce never puts the order ID in an
+	// `order_id` query param. With pretty permalinks it's a path segment.
+	const url = 'https://example.test/checkout/order-received/274/?key=wc_order_abc123';
+	assert.equal( helpers.orderIdFromUrl( url ), '274' );
+});
+
+test( 'orderIdFromUrl extracts the ID from the plain-permalink query param', () => {
+	const url = 'https://example.test/?page_id=7&order-received=274&key=wc_order_abc123';
+	assert.equal( helpers.orderIdFromUrl( url ), '274' );
+});
+
+test( 'orderIdFromUrl prefers the query param over the path segment when both are present', () => {
+	const url = 'https://example.test/checkout/order-received/274/?order-received=999&key=wc_order_abc123';
+	assert.equal( helpers.orderIdFromUrl( url ), '999' );
+});
+
+test( 'orderIdFromUrl returns empty string when no order ID is present', () => {
+	assert.equal( helpers.orderIdFromUrl( 'https://example.test/checkout/?key=wc_order_abc123' ), '' );
+});
+
+test( 'orderIdFromUrl tolerates malformed/empty input instead of throwing', () => {
+	assert.equal( helpers.orderIdFromUrl( '' ), '' );
+	assert.equal( helpers.orderIdFromUrl( undefined ), '' );
+	assert.equal( helpers.orderIdFromUrl( 'not a url at all ??' ), '' );
+});
+
+test( 'orderIdFromUrl resolves relative URLs against the given origin', () => {
+	const relative = '/checkout/order-received/42/?key=wc_order_xyz';
+	assert.equal( helpers.orderIdFromUrl( relative, 'https://shop.example' ), '42' );
+});
+
 test( 'extractPaymentMethodData reads the nested paymentMethodData bundle', () => {
 	const getSetting = ( name, fallback ) => {
 		if ( 'paymentMethodData' === name ) {
