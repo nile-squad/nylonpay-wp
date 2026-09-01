@@ -394,14 +394,9 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 
 			$status = sanitize_text_field($result['data']['status']);
 
-			if ('successful' === $status && ! $order->is_paid()) {
-				$order->payment_complete(isset($result['data']['id']) ? sanitize_text_field($result['data']['id']) : '');
-				$order->add_order_note(__('Nylon Pay: Payment confirmed via status poll.', 'nylon-pay-woocommerce'));
-			} elseif ('failed' === $status) {
-				$order->update_status('failed', __('Nylon Pay: Payment failed (status poll).', 'nylon-pay-woocommerce'));
-			} elseif ('cancelled' === $status) {
-				$order->update_status('cancelled', __('Nylon Pay: Payment cancelled (status poll).', 'nylon-pay-woocommerce'));
-			}
+			// Shared with the webhook and the realtime status endpoint so all
+			// three resolution paths mutate the order identically and idempotently.
+			Nylon_Pay_Order::apply_status($order, $status, $result['data']);
 		}
 	}
 

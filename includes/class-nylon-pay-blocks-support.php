@@ -36,11 +36,29 @@ class Nylon_Pay_Blocks_Support extends \Automattic\WooCommerce\Blocks\Payments\I
 	public function initialize() {
 		$this->settings = get_option( 'woocommerce_nylon_pay_settings', array() );
 
+		$helpers_path   = NYLON_PAY_PLUGIN_DIR . 'assets/js/blocks/status-helpers.js';
+		$helpers_version = file_exists( $helpers_path ) ? (string) filemtime( $helpers_path ) : NYLON_PAY_VERSION;
+
+		// Pure, DOM-free logic (state copy, reason mapping, URL parsing, the
+		// paymentMethodData extraction) lives here so it's unit-testable outside
+		// the browser — see tests/js/status-helpers.test.js. Registered as its
+		// own handle and pulled in as a dependency below so it loads first.
+		wp_register_script(
+			'nylon-pay-status-helpers',
+			NYLON_PAY_PLUGIN_URL . 'assets/js/blocks/status-helpers.js',
+			array(),
+			$helpers_version,
+			true
+		);
+
+		$script_path    = NYLON_PAY_PLUGIN_DIR . 'assets/js/blocks/checkout.js';
+		$script_version = file_exists( $script_path ) ? (string) filemtime( $script_path ) : NYLON_PAY_VERSION;
+
 		wp_register_script(
 			'nylon-pay-blocks-integration',
 			NYLON_PAY_PLUGIN_URL . 'assets/js/blocks/checkout.js',
-			array( 'wc-blocks-registry', 'wc-settings', 'wp-element', 'wp-html-entities', 'wp-i18n' ),
-			NYLON_PAY_VERSION,
+			array( 'nylon-pay-status-helpers', 'wc-blocks-registry', 'wc-settings', 'wp-element', 'wp-html-entities', 'wp-i18n', 'wp-data' ),
+			$script_version,
 			true
 		);
 		wp_set_script_translations( 'nylon-pay-blocks-integration', 'nylon-pay-woocommerce' );
@@ -61,7 +79,7 @@ class Nylon_Pay_Blocks_Support extends \Automattic\WooCommerce\Blocks\Payments\I
 	 * @return string[]
 	 */
 	public function get_payment_method_script_handles() {
-		return array( 'nylon-pay-blocks-integration' );
+		return array( 'nylon-pay-status-helpers', 'nylon-pay-blocks-integration' );
 	}
 
 	/**
@@ -70,11 +88,17 @@ class Nylon_Pay_Blocks_Support extends \Automattic\WooCommerce\Blocks\Payments\I
 	 * @return array
 	 */
 	public function get_payment_method_data() {
+		$mode = isset( $this->settings['mode'] ) ? $this->settings['mode'] : 'sandbox';
+
 		return array(
 			'title'          => isset( $this->settings['title'] ) ? $this->settings['title'] : __( 'Mobile Money (Nylon Pay)', 'nylon-pay-woocommerce' ),
 			'description'    => isset( $this->settings['description'] ) ? $this->settings['description'] : '',
 			'supports'       => array( 'products' ),
 			'enabledMethods' => $this->get_enabled_methods_for_js(),
+			// Realtime status modal wiring — see assets/js/blocks/checkout.js.
+			'isSandbox'      => 'live' !== $mode,
+			'statusUrl'      => rest_url( 'nylon-pay/v1/status' ),
+			'restNonce'      => wp_create_nonce( 'wp_rest' ),
 		);
 	}
 

@@ -34,10 +34,13 @@ function nylon_pay_init()
 	}
 
 	require_once NYLON_PAY_PLUGIN_DIR . 'includes/class-nylon-pay-api.php';
+	require_once NYLON_PAY_PLUGIN_DIR . 'includes/class-nylon-pay-order.php';
 	require_once NYLON_PAY_PLUGIN_DIR . 'includes/class-nylon-pay-gateway.php';
 	require_once NYLON_PAY_PLUGIN_DIR . 'includes/class-nylon-pay-webhook.php';
+	require_once NYLON_PAY_PLUGIN_DIR . 'includes/class-nylon-pay-status-endpoint.php';
 
 	Nylon_Pay_Webhook::register_routes();
+	Nylon_Pay_Status_Endpoint::register_routes();
 }
 add_action('plugins_loaded', 'nylon_pay_init', 0);
 
