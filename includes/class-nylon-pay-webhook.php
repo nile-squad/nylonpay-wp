@@ -5,6 +5,13 @@
  * Registers a WP REST API endpoint and processes incoming webhook POSTs
  * from the Nylon Pay platform.
  *
+ * Wire contract (matches the platform's sendMerchantWebhook):
+ *   - POST body: {"delivery_id": "...", "event": "transaction.*", "payload": {...}, "timestamp": "..."}
+ *   - "x-nylon-signature" header: lowercase hex HMAC-SHA256 of the raw body
+ *     using the webhook secret.
+ *   - Events sent today: transaction.successful, transaction.failed,
+ *     transaction.cancelled, transaction.processing.
+ *
  * @package NylonPay
  */
 
@@ -43,21 +50,29 @@ class Nylon_Pay_Webhook {
 	/**
 	 * Main webhook callback — verify, find order, dispatch event.
 	 *
+	 * A 200 answer tells the platform the delivery is handled and stops
+	 * redelivery; only a broken state we genuinely want retried answers 5xx.
+	 *
 	 * @param WP_REST_Request $request Incoming REST request.
 	 * @return WP_REST_Response
 	 */
 	public static function handle( WP_REST_Request $request ): WP_REST_Response {
 		$raw_body = $request->get_body();
-		$payload  = json_decode( $raw_body, true );
+		$body     = json_decode( $raw_body, true );
 
-		if ( ! is_array( $payload ) || empty( $payload ) ) {
+		if ( ! is_array( $body ) || empty( $body ) ) {
 			return new WP_REST_Response( array( 'error' => 'Invalid payload' ), 400 );
 		}
 
-		foreach ( array( 'event', 'data', 'signature' ) as $required_key ) {
-			if ( ! isset( $payload[ $required_key ] ) ) {
+		foreach ( array( 'event', 'payload' ) as $required_key ) {
+			if ( ! isset( $body[ $required_key ] ) ) {
 				return new WP_REST_Response( array( 'error' => 'Missing field: ' . $required_key ), 400 );
 			}
+		}
+
+		$signature = (string) $request->get_header( 'x-nylon-signature' );
+		if ( '' === $signature ) {
+			return new WP_REST_Response( array( 'error' => 'Missing signature header' ), 400 );
 		}
 
 		// Load the webhook secret from WooCommerce gateway settings.
@@ -70,26 +85,25 @@ class Nylon_Pay_Webhook {
 		}
 
 		// Signature verification runs BEFORE any order mutation.
-		$signature = (string) $payload['signature'];
 		if ( ! Nylon_Pay_API::verify_webhook_signature( $raw_body, $signature, $webhook_secret ) ) {
 			self::log( 'Webhook signature verification failed.', 'error' );
 			return new WP_REST_Response( array( 'error' => 'Invalid signature' ), 401 );
 		}
 
-		$event     = sanitize_text_field( $payload['event'] );
-		$data      = is_array( $payload['data'] ) ? $payload['data'] : array();
+		$event     = sanitize_text_field( $body['event'] );
+		$data      = is_array( $body['payload'] ) ? $body['payload'] : array();
 		$reference = isset( $data['reference'] ) ? sanitize_text_field( $data['reference'] ) : '';
 
 		if ( empty( $reference ) ) {
 			return new WP_REST_Response( array( 'error' => 'Missing reference' ), 400 );
 		}
 
-		// Idempotency — use a transient keyed on event + reference to prevent
-		// duplicate order mutations if Nylon Pay re-delivers the same webhook.
-		$transient_key = 'nylon_pay_wh_' . md5( $event . $reference );
-		if ( get_transient( $transient_key ) ) {
-			self::log( 'Duplicate webhook skipped: ' . $event . ' / ' . $reference, 'info' );
-			return new WP_REST_Response( array( 'status' => 'already processed' ), 200 );
+		// A sandbox delivery must never mutate a live order (and the reverse).
+		$gateway_mode = isset( $gateway_settings['mode'] ) ? $gateway_settings['mode'] : 'sandbox';
+		$payload_mode = isset( $data['mode'] ) ? sanitize_text_field( $data['mode'] ) : '';
+		if ( ! self::mode_matches( $gateway_mode, $payload_mode ) ) {
+			self::log( 'Webhook mode mismatch ignored: gateway ' . $gateway_mode . ', payload ' . $payload_mode . ', reference ' . $reference, 'warning' );
+			return new WP_REST_Response( array( 'status' => 'mode mismatch ignored' ), 200 );
 		}
 
 		// Look up the WooCommerce order by the reference stored at checkout.
@@ -101,84 +115,150 @@ class Nylon_Pay_Webhook {
 		) );
 
 		if ( empty( $orders ) ) {
-			self::log( 'No order found for reference: ' . $reference, 'warning' );
-			return new WP_REST_Response( array( 'error' => 'Order not found' ), 404 );
+			// Answer 200: no order will ever match this reference, so retrying
+			// only burns redeliveries. Logged loudly for a human to investigate.
+			self::log( 'No order found for reference: ' . $reference . ' (event ' . $event . ')', 'warning' );
+			return new WP_REST_Response( array( 'status' => 'no matching order' ), 200 );
 		}
 
 		$order = $orders[0];
 
-		// Mark as processed before updating the order to prevent race conditions
-		// on concurrent webhook deliveries.
-		set_transient( $transient_key, 1, DAY_IN_SECONDS );
+		// The order must have been charged the amount and currency the event
+		// reports. A mismatch means the event does not belong to this order's
+		// charge: park it for review instead of marking it paid or failed.
+		$amount_check = self::assert_amount_and_currency( $order, $data );
+		if ( is_wp_error( $amount_check ) ) {
+			self::log( 'Webhook amount or currency mismatch for reference ' . $reference . ': ' . $amount_check->get_error_message(), 'error' );
+			$order->update_status(
+				'on-hold',
+				sprintf(
+					// translators: %s explains which figure disagreed.
+					__( 'Nylon Pay event held for review: %s. Do not fulfil until confirmed in the Nylon Pay dashboard.', 'nylon-pay-woocommerce' ),
+					$amount_check->get_error_message()
+				)
+			);
+			$order->save();
+			return new WP_REST_Response( array( 'status' => 'held for review' ), 200 );
+		}
 
-		self::process_event( $event, $data, $order );
+		// Idempotency — a transient keyed on event + reference guards against
+		// duplicate order mutations if Nylon Pay re-delivers the same webhook.
+		$transient_key = 'nylon_pay_wh_' . md5( $event . $reference );
+		if ( get_transient( $transient_key ) ) {
+			self::log( 'Duplicate webhook skipped: ' . $event . ' / ' . $reference, 'info' );
+			return new WP_REST_Response( array( 'status' => 'already processed' ), 200 );
+		}
+
+		try {
+			self::process_event( $event, $data, $order );
+		} catch ( Exception $e ) {
+			// The transient is only set after the order change commits, so a
+			// failed mutation here leaves the delivery unanswered and the
+			// platform can redeliver.
+			self::log( 'Webhook processing failed for reference ' . $reference . ' (event ' . $event . '): ' . $e->getMessage(), 'error' );
+			return new WP_REST_Response( array( 'error' => 'Processing failed' ), 500 );
+		}
+
+		set_transient( $transient_key, 1, DAY_IN_SECONDS );
 
 		return new WP_REST_Response( array( 'status' => 'ok' ), 200 );
 	}
 
 	/**
+	 * True when the webhook's mode belongs to this store's configured mode.
+	 *
+	 * The gateway setting reads sandbox|live; the platform's payload reads
+	 * test|live (a sandbox key runs test mode).
+	 *
+	 * @param string $gateway_mode Gateway mode setting.
+	 * @param string $payload_mode Mode stamped on the transaction.
+	 * @return bool
+	 */
+	private static function mode_matches( string $gateway_mode, string $payload_mode ): bool {
+		if ( '' === $payload_mode ) {
+			// Older deliveries carry no mode: treat as matching rather than
+			// dropping every event from a platform that omits it.
+			return true;
+		}
+		$expected = 'live' === $gateway_mode ? 'live' : 'test';
+		return $expected === $payload_mode;
+	}
+
+	/**
+	 * Check the event's amount and currency against the WooCommerce order.
+	 *
+	 * @param WC_Order $order The matching WooCommerce order.
+	 * @param array    $data  Transaction data from the webhook payload.
+	 * @return true|WP_Error True when they agree, WP_Error naming the mismatch.
+	 */
+	private static function assert_amount_and_currency( WC_Order $order, array $data ) {
+		$expected_amount   = (string) Nylon_Pay_Order::amount_in_smallest_unit( $order );
+		$expected_currency = (string) $order->get_currency();
+
+		$event_amount   = isset( $data['amount'] ) ? (string) $data['amount'] : '';
+		$event_currency = isset( $data['currency'] ) ? sanitize_text_field( (string) $data['currency'] ) : '';
+
+		// The platform sends whole-unit amounts for zero-decimal currencies and
+		// minor units otherwise, the same figure the collection was created with.
+		$normalise = static function ( string $value ): string {
+			return ltrim( preg_replace( '/[^0-9]/', '', $value ), '0' );
+		};
+
+		if ( '' !== $event_currency && 0 !== strcasecmp( $event_currency, $expected_currency ) ) {
+			return new WP_Error(
+				'nylon_pay_currency_mismatch',
+				sprintf(
+					/* translators: 1: currency on the order, 2: currency on the event. */
+					__( 'order is in %1$s but the event says %2$s', 'nylon-pay-woocommerce' ),
+					$expected_currency,
+					$event_currency
+				)
+			);
+		}
+
+		if ( '' !== $event_amount && $normalise( $event_amount ) !== $normalise( $expected_amount ) ) {
+			return new WP_Error(
+				'nylon_pay_amount_mismatch',
+				sprintf(
+					/* translators: 1: amount on the order, 2: amount on the event. */
+					__( 'order total is %1$s but the event says %2$s', 'nylon-pay-woocommerce' ),
+					$expected_amount,
+					$event_amount
+				)
+			);
+		}
+
+		return true;
+	}
+
+	/**
 	 * Update the WooCommerce order based on the Nylon Pay event.
 	 *
-	 * @param string   $event Webhook event name e.g. 'collection.completed'.
+	 * Mutation goes through Nylon_Pay_Order::apply_status() so the webhook, the
+	 * cron poller and the realtime status endpoint behave identically.
+	 *
+	 * @param string   $event Webhook event name, e.g. 'transaction.successful'.
 	 * @param array    $data  Transaction data object from the payload.
 	 * @param WC_Order $order The matching WooCommerce order.
 	 */
 	private static function process_event( string $event, array $data, WC_Order $order ): void {
-		$txn_id         = isset( $data['id'] )            ? sanitize_text_field( $data['id'] )            : '';
-		$operator_tid   = isset( $data['operatorTid'] )   ? sanitize_text_field( $data['operatorTid'] )   : '';
-		$failure_reason = isset( $data['failureReason'] ) ? sanitize_text_field( $data['failureReason'] ) : '';
-
 		switch ( $event ) {
 
-			case 'collection.completed':
-				if ( ! $order->is_paid() ) {
-					$order->payment_complete( $txn_id );
-					$order->update_meta_data( '_nylon_pay_transaction_id', $txn_id );
-					if ( $operator_tid ) {
-						$order->update_meta_data( '_nylon_pay_operator_tid', $operator_tid );
-					}
-					$order->add_order_note(
-						sprintf(
-							// translators: 1: Nylon Pay transaction ID, 2: operator transaction ID.
-							__( 'Payment confirmed by Nylon Pay. Txn ID: %1$s | Operator TID: %2$s', 'nylon-pay-woocommerce' ),
-							$txn_id,
-							$operator_tid ? $operator_tid : __( 'N/A', 'nylon-pay-woocommerce' )
-						)
-					);
-					$order->save();
-				}
+			case 'transaction.successful':
+				Nylon_Pay_Order::apply_status( $order, 'successful', $data );
 				break;
 
-			case 'collection.failed':
-				if ( ! in_array( $order->get_status(), array( 'failed', 'cancelled', 'completed', 'processing' ), true ) ) {
-					$order->update_status(
-						'failed',
-						sprintf(
-							// translators: %s is the failure reason from Nylon Pay.
-							__( 'Payment failed via Nylon Pay. Reason: %s', 'nylon-pay-woocommerce' ),
-							$failure_reason ? $failure_reason : __( 'Unknown', 'nylon-pay-woocommerce' )
-						)
-					);
-					$order->update_meta_data( '_nylon_pay_processed', 'yes' );
-					$order->save();
-				}
+			case 'transaction.failed':
+				Nylon_Pay_Order::apply_status( $order, 'failed', $data );
 				break;
 
-			case 'refund.completed':
-				$order->add_order_note(
-					sprintf(
-						// translators: %s is the Nylon Pay transaction ID for the refund.
-						__( 'Nylon Pay refund processed. Txn ID: %s', 'nylon-pay-woocommerce' ),
-						$txn_id
-					)
-				);
+			case 'transaction.cancelled':
+				Nylon_Pay_Order::apply_status( $order, 'cancelled', $data );
 				break;
 
-			case 'chargeback.received':
-				$order->update_status(
-					'on-hold',
-					__( 'Nylon Pay: Chargeback received. Please review via your dashboard.', 'nylon-pay-woocommerce' )
-				);
+			case 'transaction.processing':
+				// In flight: the order stays pending until it resolves. No mutation.
+				self::log( 'Transaction still processing, reference ' . ( isset( $data['reference'] ) ? $data['reference'] : '' ), 'info' );
 				break;
 
 			default:

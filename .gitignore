@@ -1,4 +1,4 @@
 /CLAUDE.md
-/implementation.MD
 .DS_Store
 .gstack/
+.phpunit.result.cache

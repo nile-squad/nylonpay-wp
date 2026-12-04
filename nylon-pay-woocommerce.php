@@ -9,7 +9,7 @@
  * Author URI:  https://ocenchris.com
  * Text Domain: nylon-pay-woocommerce
  * Requires at least: 6.0
- * Requires PHP: 7.4
+ * Requires PHP: 8.3.36
  * WC requires at least: 7.0
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html

@@ -6,10 +6,11 @@
  * plugin classes to load and run unmodified, then requires them. Every test
  * exercises actual production code; only WordPress itself is faked.
  *
- * Run with: php tools/phpunit.phar   (see phpunit.xml for config)
+ * Run with the PHPUnit 10+ binary from packages/sdks/php (php ../../sdks/php/vendor/bin/phpunit -c phpunit.xml); the committed tools/phpunit.phar needs PHP 8.4.1+ and is slated for removal.
  */
 
 define( 'ABSPATH', __DIR__ . '/' );
+define( 'DAY_IN_SECONDS', 86400 );
 
 $plugin_dir = dirname( __DIR__ ) . '/';
 define( 'NYLON_PAY_PLUGIN_DIR', $plugin_dir );
@@ -26,6 +27,7 @@ $GLOBALS['npt_transients']            = array();
 $GLOBALS['npt_orders']                = array();
 $GLOBALS['npt_remote_post_calls']     = array();
 $GLOBALS['npt_remote_post_responder'] = null;
+$GLOBALS['npt_logs']                  = array();
 
 // ---------------------------------------------------------------------------
 // WordPress function stubs — only what the classes under test actually call.
@@ -75,6 +77,38 @@ function set_transient( $key, $value, $expiration = 0 ) {
 
 function wc_get_order( $order_id ) {
 	return isset( $GLOBALS['npt_orders'][ $order_id ] ) ? $GLOBALS['npt_orders'][ $order_id ] : false;
+}
+
+function wc_get_orders( $args = array() ) {
+	$found = array();
+	if ( isset( $args['meta_key'], $args['meta_value'] ) ) {
+		foreach ( $GLOBALS['npt_orders'] as $order ) {
+			if ( $order->get_meta( $args['meta_key'] ) === $args['meta_value'] ) {
+				$found[] = $order;
+			}
+		}
+	}
+	$limit = isset( $args['limit'] ) ? (int) $args['limit'] : 10;
+	return array_slice( $found, 0, $limit );
+}
+
+function wc_get_logger() {
+	return new WC_Logger_Stub();
+}
+
+function wc_add_notice( $message, $type = 'notice' ) {
+	$GLOBALS['npt_notices'][] = array( 'message' => $message, 'type' => $type );
+	return true;
+}
+
+function is_ssl() {
+	return true;
+}
+
+class WC_Logger_Stub {
+	public function log( $level, $message, $context = array() ) {
+		$GLOBALS['npt_logs'][] = array( 'level' => $level, 'message' => (string) $message );
+	}
 }
 
 function rest_url( $path = '' ) {
@@ -164,13 +198,31 @@ class WP_REST_Response {
 
 class WP_REST_Request {
 	private $params;
+	private $body;
+	private $headers;
 
 	public function __construct( array $params = array() ) {
-		$this->params = $params;
+		$this->params  = $params;
+		$this->body    = isset( $params['__body'] ) ? (string) $params['__body'] : '';
+		$this->headers = array();
+		if ( isset( $params['__headers'] ) && is_array( $params['__headers'] ) ) {
+			foreach ( $params['__headers'] as $name => $value ) {
+				$this->headers[ strtolower( (string) $name ) ] = (string) $value;
+			}
+		}
 	}
 
 	public function get_param( $key ) {
 		return isset( $this->params[ $key ] ) ? $this->params[ $key ] : null;
+	}
+
+	public function get_body() {
+		return $this->body;
+	}
+
+	public function get_header( $name ) {
+		$key = strtolower( (string) $name );
+		return isset( $this->headers[ $key ] ) ? $this->headers[ $key ] : '';
 	}
 }
 
@@ -186,6 +238,8 @@ class WC_Order {
 	public $meta            = array();
 	public $order_key       = 'wc_order_test_key';
 	public $payment_method  = 'nylon_pay';
+	public $total           = '500000';
+	public $currency        = 'UGX';
 	public $payment_complete_calls = array();
 	public $update_status_calls    = array();
 	public $save_calls      = 0;
@@ -244,6 +298,14 @@ class WC_Order {
 	public function get_payment_method() {
 		return $this->payment_method;
 	}
+
+	public function get_total() {
+		return $this->total;
+	}
+
+	public function get_currency() {
+		return $this->currency;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -259,6 +321,7 @@ require_once __DIR__ . '/wc-blocks-stubs.php';
 
 require_once NYLON_PAY_PLUGIN_DIR . 'includes/class-nylon-pay-order.php';
 require_once NYLON_PAY_PLUGIN_DIR . 'includes/class-nylon-pay-api.php';
+require_once NYLON_PAY_PLUGIN_DIR . 'includes/class-nylon-pay-webhook.php';
 require_once NYLON_PAY_PLUGIN_DIR . 'includes/class-nylon-pay-status-endpoint.php';
 require_once NYLON_PAY_PLUGIN_DIR . 'includes/class-nylon-pay-blocks-support.php';
 

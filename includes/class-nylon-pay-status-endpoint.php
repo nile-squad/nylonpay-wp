@@ -115,6 +115,16 @@ class Nylon_Pay_Status_Endpoint {
 		);
 		$result = $api->get_status( $reference );
 
+		if ( ! $result['success'] ) {
+			// A failing upstream lookup is the one thing a person needs to see:
+			// the shopper just sees "processing" while this logs why.
+			wc_get_logger()->log(
+				'error',
+				'Status lookup failed for reference ' . $reference . ': ' . ( isset( $result['message'] ) ? $result['message'] : 'unknown error' ),
+				array( 'source' => 'nylon-pay' )
+			);
+		}
+
 		$raw    = ( $result['success'] && ! empty( $result['data']['status'] ) )
 			? sanitize_text_field( $result['data']['status'] )
 			: 'pending';

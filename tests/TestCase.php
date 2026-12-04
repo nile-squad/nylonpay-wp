@@ -15,6 +15,17 @@ abstract class Nylon_Pay_TestCase extends BaseTestCase {
 		$GLOBALS['npt_orders']                = array();
 		$GLOBALS['npt_remote_post_calls']     = array();
 		$GLOBALS['npt_remote_post_responder'] = null;
+		$GLOBALS['npt_logs']                  = array();
+		$GLOBALS['npt_notices']               = array();
+	}
+
+	/**
+	 * Log entries captured by the wc_get_logger() stub.
+	 *
+	 * @return array[] Each entry: ['level' => string, 'message' => string].
+	 */
+	protected function log_entries(): array {
+		return $GLOBALS['npt_logs'];
 	}
 
 	/**

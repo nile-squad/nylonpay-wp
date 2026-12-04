@@ -42,7 +42,8 @@ class Nylon_Pay_Order {
 	 * @param array    $data   Optional transaction data (id, failureReason, operatorTid).
 	 */
 	public static function apply_status( WC_Order $order, string $status, array $data = array() ): void {
-		$txn_id = isset( $data['id'] ) ? sanitize_text_field( $data['id'] ) : '';
+		$txn_id    = isset( $data['id'] ) ? sanitize_text_field( $data['id'] ) : '';
+		$reference = isset( $data['reference'] ) ? sanitize_text_field( $data['reference'] ) : '';
 
 		switch ( $status ) {
 
@@ -52,7 +53,17 @@ class Nylon_Pay_Order {
 					if ( $txn_id ) {
 						$order->update_meta_data( '_nylon_pay_transaction_id', $txn_id );
 					}
-					$order->add_order_note( __( 'Nylon Pay: Payment confirmed.', 'nylon-pay-woocommerce' ) );
+					$operator_tid = isset( $data['operatorTid'] ) ? sanitize_text_field( $data['operatorTid'] ) : '';
+					if ( $operator_tid ) {
+						$order->update_meta_data( '_nylon_pay_operator_tid', $operator_tid );
+					}
+					$order->add_order_note(
+						sprintf(
+							// translators: %s is the Nylon Pay reference of the payment.
+							__( 'Nylon Pay: Payment confirmed (reference %s).', 'nylon-pay-woocommerce' ),
+							$reference ? $reference : __( 'unknown', 'nylon-pay-woocommerce' )
+						)
+					);
 					$order->save();
 				}
 				break;
@@ -63,8 +74,9 @@ class Nylon_Pay_Order {
 					$order->update_status(
 						'failed',
 						sprintf(
-							// translators: %s is the failure reason reported by Nylon Pay.
-							__( 'Nylon Pay: Payment failed. Reason: %s', 'nylon-pay-woocommerce' ),
+							// translators: 1: the Nylon Pay reference, 2: the failure reason reported by Nylon Pay.
+							__( 'Nylon Pay: Payment failed (reference %1$s). Reason: %2$s', 'nylon-pay-woocommerce' ),
+							$reference ? $reference : __( 'unknown', 'nylon-pay-woocommerce' ),
 							$reason ? $reason : __( 'Unknown', 'nylon-pay-woocommerce' )
 						)
 					);
@@ -77,13 +89,37 @@ class Nylon_Pay_Order {
 				if ( ! in_array( $order->get_status(), self::$terminal_statuses, true ) ) {
 					$order->update_status(
 						'cancelled',
-						__( 'Nylon Pay: Payment cancelled.', 'nylon-pay-woocommerce' )
+						sprintf(
+							// translators: %s is the Nylon Pay reference of the payment.
+							__( 'Nylon Pay: Payment cancelled (reference %s).', 'nylon-pay-woocommerce' ),
+							$reference ? $reference : __( 'unknown', 'nylon-pay-woocommerce' )
+						)
 					);
 					$order->update_meta_data( '_nylon_pay_processed', 'yes' );
 					$order->save();
 				}
 				break;
 		}
+	}
+
+	/**
+	 * Convert the order total to the smallest currency unit accepted by Nylon Pay.
+	 *
+	 * UGX, KES, TZS, RWF, CDF and XAF have no subunits — pass as whole integers.
+	 * USD, EUR, and GBP are expressed in cents (× 100).
+	 *
+	 * @param WC_Order $order The WooCommerce order.
+	 * @return int
+	 */
+	public static function amount_in_smallest_unit( WC_Order $order ): int {
+		$currency              = (string) $order->get_currency();
+		$no_subunit_currencies = array( 'UGX', 'KES', 'TZS', 'RWF', 'CDF', 'XAF' );
+
+		if ( in_array( $currency, $no_subunit_currencies, true ) ) {
+			return (int) round( (float) $order->get_total() );
+		}
+
+		return (int) round( (float) $order->get_total() * 100 );
 	}
 
 	/**

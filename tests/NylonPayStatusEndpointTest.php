@@ -92,7 +92,10 @@ final class NylonPayStatusEndpointTest extends Nylon_Pay_TestCase {
 		$order->update_meta_data( '_nylon_pay_reference', 'ref-123456789' );
 		$this->register_order( $order );
 
-		$this->stub_remote_post( 200, array( 'status' => 'successful', 'id' => 'txn_9' ) );
+		$this->stub_remote_post( 200, array(
+			'status' => true,
+			'data'   => array( 'status' => 'successful', 'id' => 'txn_9' ),
+		) );
 
 		$response = Nylon_Pay_Status_Endpoint::handle( $this->request( 1, 'correct-key' ) );
 		$data     = $response->get_data();
@@ -115,8 +118,11 @@ final class NylonPayStatusEndpointTest extends Nylon_Pay_TestCase {
 		$this->stub_remote_post(
 			200,
 			array(
-				'status'        => 'failed',
-				'failureReason' => 'Insufficient balance',
+				'status' => true,
+				'data'   => array(
+					'status'        => 'failed',
+					'failureReason' => 'Insufficient balance',
+				),
 			)
 		);
 
@@ -135,7 +141,10 @@ final class NylonPayStatusEndpointTest extends Nylon_Pay_TestCase {
 		$order->update_meta_data( '_nylon_pay_reference', 'ref-123456789' );
 		$this->register_order( $order );
 
-		$this->stub_remote_post( 200, array( 'status' => 'processing' ) );
+		$this->stub_remote_post( 200, array(
+			'status' => true,
+			'data'   => array( 'status' => 'processing' ),
+		) );
 
 		Nylon_Pay_Status_Endpoint::handle( $this->request( 1, 'correct-key' ) );
 		Nylon_Pay_Status_Endpoint::handle( $this->request( 1, 'correct-key' ) );

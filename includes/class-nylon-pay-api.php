@@ -16,24 +16,25 @@ if ( ! defined( 'ABSPATH' ) ) {
  * HTTP client for the Nylon Pay REST API.
  *
  * Every request is a single POST to the /api/services endpoint wrapped in a
- * signed Nile.js envelope. See implementation.MD for the full protocol spec.
+ * signed Nile.js envelope. The protocol spec lives in the public SDK spec:
+ * https://github.com/nile-squad/specs/tree/main/nylonpay-sdk-spec
  */
 class Nylon_Pay_API {
 
 	/**
-	 * @var string Merchant API key (npk_sandbox_... or npk_live_...).
+	 * @var string Merchant API key (npk_test_... or npk_live_...).
 	 */
 	private $api_key;
 
 	/**
-	 * @var string Merchant API secret (nps_sandbox_... or nps_live_...).
+	 * @var string Merchant API secret (nps_...).
 	 */
 	private $api_secret;
 
 	/**
 	 * @var string Base URL for every API request.
 	 */
-	private $base_url = 'https://api.nylonpay.nilesquad.com/api/services';
+	private $base_url = 'https://api.nylonpay.com/api/services';
 
 	/**
 	 * Constructor.
@@ -60,7 +61,7 @@ class Nylon_Pay_API {
 	 *   @type string $customer_name Customer full name.
 	 *   @type string $phone_number  Phone number without leading +.
 	 *   @type string $email         (optional) Customer email.
-	 *   @type string $reference     13–15 character unique reference.
+	 *   @type string $reference     UUID (v4) unique reference.
 	 *   @type string $method        (optional) 'mobileMoney' or 'bank'.
 	 *   @type array  $metadata      (optional) Arbitrary key/value pairs.
 	 * }
@@ -96,7 +97,7 @@ class Nylon_Pay_API {
 	/**
 	 * Get the current status of a transaction by reference.
 	 *
-	 * @param string $reference The unique payment reference (13–15 chars).
+	 * @param string $reference The unique payment reference (UUID).
 	 * @return array { success: bool, data?: array, message?: string }
 	 */
 	public function get_status( string $reference ): array {
@@ -110,11 +111,11 @@ class Nylon_Pay_API {
 	/**
 	 * Verify a webhook signature from the Nylon Pay platform.
 	 *
-	 * The signature lives inside the JSON body (not an HTTP header) and is
+	 * The signature arrives in the `x-nylon-signature` HTTP header and is
 	 * computed as HMAC-SHA256 over the raw request body bytes.
 	 *
 	 * @param string $raw_body  Raw POST body string received from Nylon Pay.
-	 * @param string $signature The 'signature' value extracted from the payload.
+	 * @param string $signature The x-nylon-signature header value.
 	 * @param string $secret    Webhook secret from the Nylon Pay dashboard.
 	 * @return bool True only when signature matches and payload is fresh (<= 300 s).
 	 */
@@ -202,7 +203,7 @@ class Nylon_Pay_API {
 			$response = wp_remote_post(
 				$this->base_url,
 				array(
-					'timeout' => 30,
+					'timeout' => 90,
 					'headers' => $headers,
 					'body'    => wp_json_encode( $envelope ),
 				)
@@ -222,15 +223,28 @@ class Nylon_Pay_API {
 			$response_body = wp_remote_retrieve_body( $response );
 			$decoded       = json_decode( $response_body, true );
 
-			// Nylon Pay returns HTTP 200 for both success and application errors.
 			if ( in_array( (int) $status_code, $retryable_codes, true ) && $attempt < $max_retries ) {
 				continue;
 			}
 
 			if ( $status_code >= 200 && $status_code < 300 ) {
+				// The Nile.js envelope wraps every answer: {status: bool,
+				// data: {...}, message: string}. A 200 envelope with status
+				// false is an application error (refusal, bad key, duplicate).
+				// Unwrap it so callers read the transaction from 'data' and
+				// the server's own message from 'message'.
+				$envelope_ok      = is_array( $decoded ) && ! empty( $decoded['status'] );
+				$envelope_data    = is_array( $decoded ) && isset( $decoded['data'] ) && is_array( $decoded['data'] )
+					? $decoded['data']
+					: array();
+				$envelope_message = is_array( $decoded ) && isset( $decoded['message'] )
+					? (string) $decoded['message']
+					: '';
+
 				return array(
-					'success' => true,
-					'data'    => is_array( $decoded ) ? $decoded : array(),
+					'success' => $envelope_ok,
+					'data'    => $envelope_data,
+					'message' => $envelope_message,
 				);
 			}
 
@@ -249,9 +263,10 @@ class Nylon_Pay_API {
 	/**
 	 * Build the server fingerprint — a SHA-256 hex of PHP environment info.
 	 *
-	 * Mirrors the Node.js fingerprint constructed in the TypeScript SDK using
-	 * PHP equivalents of os/process values. Confirmed open question with
-	 * NileSquad (see implementation.MD §10.1).
+	 * The body must carry a fingerprint and the request signature covers it
+	 * (fingerprint.nonce.timestamp.canonicalJSON(payload)); the server reads
+	 * it from the body and never checks its content, so any stable
+	 * per-install value works.
 	 *
 	 * @return string Lowercase hex SHA-256.
 	 */

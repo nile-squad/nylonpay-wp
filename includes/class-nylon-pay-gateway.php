@@ -94,7 +94,7 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 				'title'       => __('Sandbox API Key', 'nylon-pay-woocommerce'),
 				'type'        => 'password',
 				'desc_tip'    => true,
-				'description' => __('Starts with npk_sandbox_... — from Dashboard > Settings > API Keys.', 'nylon-pay-woocommerce'),
+				'description' => __('Starts with npk_test_... — from Dashboard > Settings > API Keys.', 'nylon-pay-woocommerce'),
 				'default'     => '',
 			),
 
@@ -102,7 +102,7 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 				'title'       => __('Sandbox API Secret', 'nylon-pay-woocommerce'),
 				'type'        => 'password',
 				'desc_tip'    => true,
-				'description' => __('Starts with nps_sandbox_... — shown only once on creation.', 'nylon-pay-woocommerce'),
+				'description' => __('Starts with nps_... — shown only once on creation.', 'nylon-pay-woocommerce'),
 				'default'     => '',
 			),
 
@@ -292,11 +292,20 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 		$order->update_meta_data('_nylon_pay_method', $method);
 		$order->save();
 
+		// Live payments carry the customer's phone number and order details.
+		// Over plain HTTP those travel unencrypted, so live mode refuses to
+		// start; sandbox testing over HTTP stays allowed.
+		if ('live' === $this->get_option('mode', 'sandbox') && ! is_ssl()) {
+			$this->log('Live payment refused for order #' . $order_id . ': the site does not use HTTPS.', 'error');
+			wc_add_notice(__('Live payments require an HTTPS site. Contact your administrator.', 'nylon-pay-woocommerce'), 'error');
+			return array('result' => 'failure');
+		}
+
 		$api = new Nylon_Pay_API($this->get_api_key(), $this->get_api_secret());
 
 		$collect_payment_args = array(
-			'amount'        => $this->get_amount_in_smallest_unit($order),
-			'currency'      => get_woocommerce_currency(),
+			'amount'        => Nylon_Pay_Order::amount_in_smallest_unit($order),
+			'currency'      => $order->get_currency(),
 			'description'   => sprintf(
 				// translators: %s is the WooCommerce order number.
 				__('Order #%s', 'nylon-pay-woocommerce'),
@@ -308,13 +317,13 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 			'reference'     => $reference,
 			'method'        => $method,
 			'metadata'      => array(
-				'order_id'  => (string) $order_id,
-				'order_key' => $order->get_order_key(),
-				'site_url'  => get_site_url(),
+				'order_id' => (string) $order_id,
+				'site_url' => get_site_url(),
 			),
 		);
 
-		$this->log('collect_payment args for order #' . $order_id . ': ' . wp_json_encode($collect_payment_args), 'debug');
+		// Log the payment's shape, never the customer's phone, email or name.
+		$this->log('collect_payment for order #' . $order_id . ': amount ' . $collect_payment_args['amount'] . ' ' . $collect_payment_args['currency'] . ', method ' . $method . ', reference ' . $reference, 'debug');
 
 		$result = $api->collect_payment($collect_payment_args);
 
@@ -364,6 +373,7 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 			return;
 		}
 
+		$this->log('Pending-order poll starting for ' . count($orders) . ' order(s).', 'debug');
 		$api = new Nylon_Pay_API($this->get_api_key(), $this->get_api_secret());
 
 		foreach ($orders as $order) {
@@ -373,7 +383,12 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 			}
 
 			$result = $api->get_status($reference);
-			if (! $result['success'] || empty($result['data']['status'])) {
+			if (! $result['success']) {
+				$this->log('Status poll failed for reference ' . $reference . ': ' . (isset($result['message']) ? $result['message'] : 'unknown error'), 'error');
+				continue;
+			}
+			if (empty($result['data']['status'])) {
+				$this->log('Status poll returned no status for reference ' . $reference . '.', 'warning');
 				continue;
 			}
 
@@ -428,27 +443,6 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 		$data[8] = chr(ord($data[8]) & 0x3f | 0x80); // Variant.
 
 		return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
-	}
-
-	/**
-	 * Convert the order total to the smallest currency unit accepted by Nylon Pay.
-	 *
-	 * UGX, KES, TZS, and RWF have no subunits — pass as whole integers.
-	 * USD, EUR, and GBP are expressed in cents (× 100).
-	 *
-	 * @param WC_Order $order The WooCommerce order.
-	 * @return int
-	 */
-	private function get_amount_in_smallest_unit(WC_Order $order): int
-	{
-		$currency          = get_woocommerce_currency();
-		$no_subunit_currencies = array('UGX', 'KES', 'TZS', 'RWF');
-
-		if (in_array($currency, $no_subunit_currencies, true)) {
-			return (int) round($order->get_total());
-		}
-
-		return (int) round($order->get_total() * 100);
 	}
 
 	/**
