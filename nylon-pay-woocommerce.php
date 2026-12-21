@@ -2,7 +2,7 @@
 
 /**
  * Plugin Name: Nylon Pay for WooCommerce
- * Plugin URI:  https://nylonpay.nilesquad.com
+ * Plugin URI:  https://nylonpay.com
  * Description: Accept mobile money payments via Nylon Pay.
  * Version:     1.0.0
  * Author:      Ocen Chris and NileSquad

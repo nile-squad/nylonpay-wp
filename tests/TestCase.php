@@ -38,16 +38,40 @@ abstract class Nylon_Pay_TestCase extends BaseTestCase {
 	}
 
 	/**
-	 * Install a canned wp_remote_post() responder returning a Nile.js-style
-	 * envelope response body.
+	 * Install a canned wp_remote_post() responder returning a signed Nile.js-style
+	 * envelope response body (with _requestNonce and _responseSignature computed
+	 * using the configured active API secret).
 	 *
-	 * @param int   $status_code HTTP status to report.
-	 * @param array $data        Decoded 'data' payload the API should return.
+	 * @param int         $status_code HTTP status to report.
+	 * @param array       $envelope    Envelope array (e.g. ['status' => true, 'data' => [...]]).
+	 * @param string|null $secret      Optional API secret override for response signing.
 	 */
-	protected function stub_remote_post( int $status_code, array $data ) {
-		$GLOBALS['npt_remote_post_responder'] = function ( $url, $args ) use ( $status_code, $data ) {
+	protected function stub_remote_post( int $status_code, array $envelope, ?string $secret = null ) {
+		$GLOBALS['npt_remote_post_responder'] = function ( $url, $args ) use ( $status_code, $envelope, $secret ) {
+			$body_envelope = $envelope;
+			if ( ! empty( $body_envelope['status'] ) && isset( $body_envelope['data'] ) && is_array( $body_envelope['data'] ) ) {
+				$settings = isset( $GLOBALS['npt_options']['woocommerce_nylon_pay_settings'] )
+					? $GLOBALS['npt_options']['woocommerce_nylon_pay_settings']
+					: array();
+				$mode = isset( $settings['mode'] ) ? $settings['mode'] : 'sandbox';
+				$key  = 'live' === $mode ? 'live_api_secret' : 'sandbox_api_secret';
+				$signing_secret = null !== $secret
+					? $secret
+					: ( isset( $settings[ $key ] ) ? (string) $settings[ $key ] : 'nps_test_secret' );
+
+				$nonce = isset( $args['headers']['x-nylon-nonce'] ) ? (string) $args['headers']['x-nylon-nonce'] : '';
+				$data  = $body_envelope['data'];
+				$data['_requestNonce'] = $nonce;
+				$data['_responseSignature'] = hash_hmac(
+					'sha256',
+					Nylon_Pay_API::canonical_json( (object) $data ),
+					$signing_secret
+				);
+				$body_envelope['data'] = $data;
+			}
+
 			return array(
-				'body'     => json_encode( $data ),
+				'body'     => json_encode( $body_envelope ),
 				'response' => array( 'code' => $status_code ),
 			);
 		};

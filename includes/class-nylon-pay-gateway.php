@@ -175,8 +175,8 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 		echo '<label for="nylon_pay_phone">';
 		echo esc_html__('Mobile Money Phone Number', 'nylon-pay-woocommerce');
 		echo ' <span class="required">*</span></label>';
-		echo '<input type="tel" id="nylon_pay_phone" name="nylon_pay_phone" class="input-text" placeholder="256700000000" required />';
-		echo '<span class="nylon-pay-field-hint">' . esc_html__('Enter your number without a leading + sign, e.g. 256700000000', 'nylon-pay-woocommerce') . '</span>';
+		echo '<input type="tel" id="nylon_pay_phone" name="nylon_pay_phone" class="input-text" placeholder="0700000000 or +256700000000" required />';
+		echo '<span class="nylon-pay-field-hint">' . esc_html__('Enter your local or international mobile money number (e.g. 0700000000 or +256700000000).', 'nylon-pay-woocommerce') . '</span>';
 		echo '</p>';
 
 		$methods = $this->get_enabled_methods();
@@ -279,7 +279,10 @@ class Nylon_Pay_Gateway extends WC_Payment_Gateway
 		$order = wc_get_order($order_id);
 
 		$phone  = isset($_POST['nylon_pay_phone'])
-			? preg_replace('/[\s+]/', '', sanitize_text_field(wp_unslash($_POST['nylon_pay_phone'])))
+			? Nylon_Pay_API::normalize_phone(
+				sanitize_text_field(wp_unslash($_POST['nylon_pay_phone'])),
+				(string) $order->get_currency()
+			)
 			: '';
 		$method = isset($_POST['nylon_pay_method'])
 			? sanitize_text_field(wp_unslash($_POST['nylon_pay_method']))
